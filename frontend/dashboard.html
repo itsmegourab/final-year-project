@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard — Nearbi</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header id="site-header" class="site-header"></header>
+
+<main class="section">
+  <div class="wrap" id="content">
+    <p class="muted">Loading…</p>
+  </div>
+</main>
+
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script>
+async function load() {
+  const user = getUser();
+  const content = document.getElementById('content');
+  if (!user) {
+    window.location.href = 'login.html';
+    return;
+  }
+
+  content.innerHTML = `
+    <p class="eyebrow">${user.role === 'provider' ? 'Provider dashboard' : 'My account'}</p>
+    <h1>${user.role === 'provider' ? 'Bookings received' : 'My bookings'}</h1>
+    <div id="bookingTableHolder"><p class="muted">Loading bookings…</p></div>
+  `;
+
+  try {
+    const endpoint = user.role === 'provider' ? '/bookings/for-provider' : '/bookings/mine';
+    const data = await api(endpoint, { auth: true });
+    renderBookings(data.bookings, user.role);
+  } catch (err) {
+    document.getElementById('bookingTableHolder').innerHTML = `<div class="empty-state">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function renderBookings(bookings, role) {
+  const holder = document.getElementById('bookingTableHolder');
+  if (!bookings.length) {
+    holder.innerHTML = `<div class="empty-state">No bookings yet. ${role === 'provider' ? 'New requests will show up here.' : 'Find a provider to get started.'}</div>`;
+    return;
+  }
+
+  holder.innerHTML = `
+    <table class="table">
+      <thead>
+        <tr>
+          <th>${role === 'provider' ? 'Booking ID' : 'Provider'}</th>
+          <th>Service date</th>
+          <th>Notes</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="bookingRows"></tbody>
+    </table>
+  `;
+
+  const rows = document.getElementById('bookingRows');
+  rows.innerHTML = bookings.map(b => `
+    <tr data-id="${b.id}">
+      <td>${role === 'provider' ? b.id.slice(0, 8) : escapeHtml(b.provider ? b.provider.businessName : 'Unknown')}</td>
+      <td>${formatDate(b.serviceDate)}</td>
+      <td>${escapeHtml(b.notes || '—')}</td>
+      <td><span class="status status-${b.status}">${b.status}</span></td>
+      <td class="actions"></td>
+    </tr>
+  `).join('');
+
+  bookings.forEach(b => {
+    const cell = rows.querySelector(`tr[data-id="${b.id}"] .actions`);
+    cell.appendChild(actionButtons(b, role));
+  });
+}
+
+function actionButtons(booking, role) {
+  const wrap = document.createElement('div');
+  wrap.style.display = 'flex';
+  wrap.style.gap = '6px';
+
+  const makeBtn = (label, status) => {
+    const btn = document.createElement('button');
+    btn.className = 'btn btn-ghost btn-sm';
+    btn.textContent = label;
+    btn.addEventListener('click', () => updateStatus(booking.id, status));
+    return btn;
+  };
+
+  if (role === 'provider') {
+    if (booking.status === 'pending') {
+      wrap.appendChild(makeBtn('Confirm', 'confirmed'));
+      wrap.appendChild(makeBtn('Decline', 'cancelled'));
+    } else if (booking.status === 'confirmed') {
+      wrap.appendChild(makeBtn('Mark completed', 'completed'));
+    }
+  } else {
+    if (booking.status === 'pending' || booking.status === 'confirmed') {
+      wrap.appendChild(makeBtn('Cancel', 'cancelled'));
+    }
+    if (booking.status === 'completed') {
+      wrap.appendChild(makeReviewBtn(booking.id));
+    }
+  }
+  return wrap;
+}
+
+function makeReviewBtn(bookingId) {
+  const btn = document.createElement('button');
+  btn.className = 'btn btn-primary btn-sm';
+  btn.textContent = 'Leave a review';
+  btn.addEventListener('click', () => openReviewPrompt(bookingId));
+  return btn;
+}
+
+async function updateStatus(bookingId, status) {
+  try {
+    await api(`/bookings/${bookingId}/status`, { method: 'PATCH', auth: true, body: { status } });
+    load();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function openReviewPrompt(bookingId) {
+  const rating = Number(prompt('Rate this provider from 1 to 5:', '5'));
+  if (!rating || rating < 1 || rating > 5) return;
+  const comment = prompt('Add a short comment (optional):', '') || '';
+  try {
+    await api('/reviews', { method: 'POST', auth: true, body: { bookingId, rating, comment } });
+    alert('Thanks for your review!');
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Provider — Nearbi</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header id="site-header" class="site-header"></header>
+
+<main class="section">
+  <div class="wrap" id="content">
+    <p class="muted">Loading provider…</p>
+  </div>
+</main>
+
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script>
+const params = new URLSearchParams(window.location.search);
+const providerId = params.get('id');
+
+async function load() {
+  const content = document.getElementById('content');
+  if (!providerId) {
+    content.innerHTML = `<div class="empty-state">No provider specified.</div>`;
+    return;
+  }
+  try {
+    const { provider, reviews } = await api(`/providers/${providerId}`);
+    render(provider, reviews);
+  } catch (err) {
+    content.innerHTML = `<div class="empty-state">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function render(provider, reviews) {
+  const user = getUser();
+  const content = document.getElementById('content');
+
+  content.innerHTML = `
+    <div class="provider-hero">
+      <div>
+        <p class="eyebrow">${escapeHtml(provider.category)}</p>
+        <h1>${escapeHtml(provider.businessName)}</h1>
+        <p class="stars">${starString(provider.avgRating)} ${provider.reviewCount ? `(${provider.reviewCount} review${provider.reviewCount === 1 ? '' : 's'})` : ''}</p>
+        <p class="muted">${escapeHtml(provider.description || '')}</p>
+        <p class="muted">📍 ${escapeHtml(provider.address || 'Location on file')}</p>
+        <p class="rate" style="font-size:1.1rem;">$${provider.hourlyRate}/hr</p>
+
+        <h3 style="margin-top:32px;">Reviews</h3>
+        <div id="reviewList">
+          ${reviews.length ? reviews.map(r => `
+            <div class="review-item">
+              <p class="stars">${'★'.repeat(r.rating)}${'☆'.repeat(5 - r.rating)}</p>
+              <p>${escapeHtml(r.comment || '')}</p>
+              <p class="muted" style="font-size:0.8rem;">${formatDate(r.createdAt)}</p>
+            </div>
+          `).join('') : '<p class="muted">No reviews yet — be the first to book and review.</p>'}
+        </div>
+      </div>
+
+      <div class="search-panel" style="margin-top:0;">
+        <h3>Book this provider</h3>
+        <div id="bookingArea"></div>
+      </div>
+    </div>
+  `;
+
+  const bookingArea = document.getElementById('bookingArea');
+  if (!user) {
+    bookingArea.innerHTML = `<p class="muted">Please <a href="login.html" style="font-weight:600; color:var(--clay-dark);">log in</a> to book this provider.</p>`;
+    return;
+  }
+  if (user.role === 'provider') {
+    bookingArea.innerHTML = `<p class="muted">Provider accounts can't make bookings.</p>`;
+    return;
+  }
+
+  bookingArea.innerHTML = `
+    <div id="bookAlert"></div>
+    <div class="form-row">
+      <label for="serviceDate">Preferred date</label>
+      <input id="serviceDate" type="date">
+    </div>
+    <div class="form-row">
+      <label for="notes">Notes for the provider</label>
+      <textarea id="notes" rows="3" placeholder="Describe what you need"></textarea>
+    </div>
+    <button class="btn btn-primary" id="bookBtn" style="width:100%;">Request booking</button>
+  `;
+
+  document.getElementById('bookBtn').addEventListener('click', async () => {
+    const alertBox = document.getElementById('bookAlert');
+    alertBox.innerHTML = '';
+    const serviceDate = document.getElementById('serviceDate').value;
+    if (!serviceDate) {
+      alertBox.innerHTML = `<div class="alert alert-error">Please choose a date.</div>`;
+      return;
+    }
+    try {
+      await api('/bookings', {
+        method: 'POST',
+        auth: true,
+        body: { providerId: provider.id, serviceDate, notes: document.getElementById('notes').value }
+      });
+      alertBox.innerHTML = `<div class="alert alert-success">Booking requested! Track it from your dashboard.</div>`;
+    } catch (err) {
+      alertBox.innerHTML = `<div class="alert alert-error">${escapeHtml(err.message)}</div>`;
+    }
+  });
+}
+
+load();
+</script>
+</body>
+</html>

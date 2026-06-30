@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nearbi — Find trusted help, nearby</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header id="site-header" class="site-header"></header>
+
+<section class="hero">
+  <svg class="ring-field" viewBox="0 0 480 480">
+    <circle class="pulse" cx="300" cy="220" r="60"/>
+    <circle class="pulse" cx="300" cy="220" r="110"/>
+    <circle class="pulse" cx="300" cy="220" r="160"/>
+    <circle cx="300" cy="220" r="6" fill="#C4612F"/>
+  </svg>
+  <div class="wrap">
+    <p class="eyebrow">Hyperlocal service marketplace</p>
+    <h1>Trusted help, a short walk from your door.</h1>
+    <p class="lede">Search verified electricians, cleaners, tutors, and more — ranked by distance from you, not by who paid the most.</p>
+
+    <div class="search-panel">
+      <div class="search-row">
+        <div class="field">
+          <label for="q">Service or keyword</label>
+          <input id="q" type="text" placeholder="e.g. leaking tap, AC repair">
+        </div>
+        <div class="field">
+          <label for="category">Category</label>
+          <select id="category"><option value="">All categories</option></select>
+        </div>
+        <div class="field">
+          <label for="radius">Radius (km)</label>
+          <select id="radius">
+            <option value="">Any distance</option>
+            <option value="2">2 km</option>
+            <option value="5" selected>5 km</option>
+            <option value="10">10 km</option>
+            <option value="25">25 km</option>
+          </select>
+        </div>
+        <div class="field" style="align-self:end;">
+          <button class="btn btn-primary" id="searchBtn">Search</button>
+        </div>
+      </div>
+      <p class="muted" id="locationStatus" style="font-size:0.82rem; margin: 10px 0 0;">
+        Using your browser location to sort by distance. <button class="btn btn-ghost btn-sm" id="locBtn">Share location</button>
+      </p>
+    </div>
+  </div>
+</section>
+
+<main class="section">
+  <div class="wrap">
+    <div class="chip-row" id="chipRow"></div>
+    <p class="muted" id="resultMeta"></p>
+    <div class="grid" id="providerGrid"></div>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Nearbi — Hyperlocal Service Marketplace</span>
+    <span>Demo project · No real payments processed</span>
+  </div>
+</footer>
+
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script>
+let userCoords = null;
+let activeCategory = '';
+
+async function loadCategoriesAndProviders() {
+  await search();
+}
+
+function buildQuery() {
+  const params = new URLSearchParams();
+  const q = document.getElementById('q').value.trim();
+  const radius = document.getElementById('radius').value;
+  if (q) params.set('q', q);
+  if (activeCategory) params.set('category', activeCategory);
+  if (radius) params.set('radiusKm', radius);
+  if (userCoords) {
+    params.set('lat', userCoords.lat);
+    params.set('lng', userCoords.lng);
+  }
+  return params.toString();
+}
+
+async function search() {
+  const grid = document.getElementById('providerGrid');
+  grid.innerHTML = '<p class="muted">Searching nearby providers…</p>';
+  try {
+    const data = await api(`/providers?${buildQuery()}`);
+    renderChips(data.categories);
+    renderProviders(data.providers);
+  } catch (err) {
+    grid.innerHTML = `<div class="empty-state">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function renderChips(categories) {
+  const row = document.getElementById('chipRow');
+  const all = [{ name: 'All', value: '' }, ...categories.map(c => ({ name: c, value: c }))];
+  row.innerHTML = all.map(c =>
+    `<button class="chip ${activeCategory === c.value ? 'active' : ''}" data-cat="${escapeHtml(c.value)}">${escapeHtml(c.name)}</button>`
+  ).join('');
+
+  // also populate the select dropdown once
+  const select = document.getElementById('category');
+  if (select.options.length <= 1) {
+    categories.forEach(c => {
+      const opt = document.createElement('option');
+      opt.value = c; opt.textContent = c;
+      select.appendChild(opt);
+    });
+  }
+
+  row.querySelectorAll('.chip').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeCategory = btn.dataset.cat;
+      document.getElementById('category').value = activeCategory;
+      search();
+    });
+  });
+}
+
+function renderProviders(providers) {
+  const grid = document.getElementById('providerGrid');
+  document.getElementById('resultMeta').textContent = `${providers.length} provider${providers.length === 1 ? '' : 's'} found`;
+
+  if (!providers.length) {
+    grid.innerHTML = `<div class="empty-state">No providers match yet. Try a wider radius or a different keyword.</div>`;
+    return;
+  }
+
+  grid.innerHTML = providers.map(p => `
+    <a class="card" href="provider.html?id=${p.id}">
+      <div class="card-top">
+        <div>
+          <p class="eyebrow">${escapeHtml(p.category)}</p>
+          <h3>${escapeHtml(p.businessName)}</h3>
+        </div>
+        ${p.distanceKm !== undefined ? `<span class="badge-distance">${p.distanceKm} km</span>` : ''}
+      </div>
+      <p class="muted" style="font-size:0.9rem;">${escapeHtml(p.description || '')}</p>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:auto;">
+        <span class="stars">${starString(p.avgRating)}</span>
+        <span class="rate">$${p.hourlyRate}/hr</span>
+      </div>
+    </a>
+  `).join('');
+}
+
+document.getElementById('searchBtn').addEventListener('click', search);
+document.getElementById('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') search(); });
+document.getElementById('category').addEventListener('change', (e) => { activeCategory = e.target.value; search(); });
+document.getElementById('radius').addEventListener('change', search);
+
+document.getElementById('locBtn').addEventListener('click', () => {
+  if (!navigator.geolocation) return;
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      userCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      document.getElementById('locationStatus').innerHTML = '✓ Location shared — results sorted by distance.';
+      search();
+    },
+    () => { document.getElementById('locationStatus').textContent = 'Could not access location. Showing unsorted results.'; }
+  );
+});
+
+loadCategoriesAndProviders();
+</script>
+</body>
+</html>
